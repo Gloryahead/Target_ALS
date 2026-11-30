@@ -2,6 +2,8 @@
 config/samples.private.tsv
 config/*.private.*
 *.private.tsv
+*.private.csv
+*.private.txt
 results/
 logs/
 focus_*/
