@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""PRIVATE per-person table: MAPT haplotype status next to clinical and WGS-metadata columns, one row per person.
+
+PARTICIPANT-LEVEL (real subject IDs). The output must be named *.private.csv, stays on xdisk, is git-ignored and is
+never pasted into chat or shared. This script prints only COUNTS to stdout.
+
+Columns: subject_id, group, haplotype_any_set (all / some / none / mixed across sets), n_targets_carried_<set> and
+n_targets (per set; empty if the person is not in that set), the El Escorial / onset / diagnosis columns, reported_*
+mutations, the WGS-metadata variant status and repeat expansions, dominant genetic ancestry and sex.
+A person with several rows and more than one distinct value in a column gets those values joined with ' | '
+(nothing is silently collapsed).
+Usage: python scripts/person_table.py per_subject.private.tsv wgs_metadata.csv clinical_data.csv out.private.csv
+"""
+import argparse
+import csv
+import os
+import sys
+from collections import defaultdict
+
+ANC = {"african": "prop_african_genetic_ancestry", "european": "prop_european_genetic_ancestry",
+       "south_asian": "prop_south_asian_genetic_ancestry", "east_asian": "prop_east_asian_genetic_ancestry",
+       "native_american": "prop_native_american_genetic_ancestry"}
+CLIN_BASE = ["als_diagnosis_revised_el_escorial", "site_of_symptom_onset", "year_of_symptom_onset",
+             "year_of_als_diagnosis", "race", "ethnicity"]
+WGS_COLS = ["sex_from_genotype", "als_associated_genomic_variants_status", "als_associated_genomic_variants_pathogenic",
+            "als_associated_genomic_variants_vus", "c9orf72_pathogenic_repeat_expansion", "c9orf72_repeat_size",
+            "atxn2_pathogenic_repeat_expansion", "atxn2_repeat_size"]
+SETS = ["nygc_sr", "psomagen_sr", "psomagen_lr"]
+
+
+def status(k, n):
+    return "all" if k == n else ("none" if k == 0 else "some")
+
+
+def collect(path, cols):
+    d = defaultdict(lambda: defaultdict(list))
+    with open(path, newline="") as fh:
+        rd = csv.DictReader(fh)
+        for r in rd:
+            for c in cols:
+                if c in r:
+                    v = (r[c] or "").strip()
+                    if v and v not in d[r["subject_id"]][c]:
+                        d[r["subject_id"]][c].append(v)
+    return d, rd.fieldnames
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("per_subject")
+    ap.add_argument("wgs_metadata")
+    ap.add_argument("clinical")
+    ap.add_argument("out")
+    a = ap.parse_args()
+    if not a.out.endswith(".private.csv"):
+        sys.exit("output name must end in .private.csv (git-ignored)")
+
+    per = defaultdict(dict)       # subject -> set -> (k, n)
+    grp = {}
+    with open(a.per_subject, newline="") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            per[r["subject_id"]][r["set"]] = (int(r["n_carried"]), int(r["n_targets"]))
+            grp[r["subject_id"]] = r["group"]
+
+    with open(a.clinical, newline="") as fh:
+        head = next(csv.reader(fh))
+    rep_cols = [c for c in head if c.startswith("reported_") and c.endswith("_mutation")]
+    clin_cols = [c for c in CLIN_BASE + rep_cols + ["other_reported_als_associated_genomic_variants"] if c in head]
+    clin, _ = collect(a.clinical, clin_cols)
+    wgs, _ = collect(a.wgs_metadata, WGS_COLS)
+
+    anc = defaultdict(set)
+    with open(a.wgs_metadata, newline="") as fh:
+        for r in csv.DictReader(fh):
+            best, name = -1.0, ""
+            for nm, col in ANC.items():
+                try:
+                    v = float(r[col])
+                except (ValueError, TypeError, KeyError):
+                    continue
+                if v > best:
+                    best, name = v, nm
+            if best >= 0:
+                anc[r["subject_id"]].add(name if best >= 0.8 else "admixed")
+
+    cols = (["subject_id", "group", "haplotype_any_set"] + [f"n_carried_{s}" for s in SETS] + ["n_targets"] +
+            clin_cols + [c for c in WGS_COLS if True] + ["ancestry_dominant"])
+    n_rows = 0
+    with open(a.out, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(cols)
+        for s in sorted(per, key=lambda x: (grp[x], x)):
+            sts = {status(k, n) for k, n in per[s].values()}
+            hap = next(iter(sts)) if len(sts) == 1 else "mixed across sets"
+            row = [s, grp[s], hap] + [per[s][x][0] if x in per[s] else "" for x in SETS]
+            row.append(next(iter(per[s].values()))[1])
+            row += [" | ".join(clin[s][c]) if s in clin else "" for c in clin_cols]
+            row += [" | ".join(wgs[s][c]) if s in wgs else "" for c in WGS_COLS]
+            row.append(" | ".join(sorted(anc[s])) if s in anc else "")
+            w.writerow(row)
+            n_rows += 1
+    os.chmod(a.out, 0o600)
+    print(f"wrote {n_rows} people ({sum(1 for s in per if grp[s]=='ALS')} ALS, "
+          f"{sum(1 for s in per if grp[s]=='Control')} Control) to the private file; "
+          f"in clinical: {sum(1 for s in per if s in clin)}; in wgs_metadata: {sum(1 for s in per if s in wgs)}")
+
+
+if __name__ == "__main__":
+    main()
