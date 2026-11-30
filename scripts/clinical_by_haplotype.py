@@ -28,7 +28,10 @@ def main():
     ap.add_argument("--columns", nargs="*",
                     default=["als_diagnosis_revised_el_escorial", "site_of_symptom_onset"])
     ap.add_argument("--min-cell", type=int, default=5)
+    ap.add_argument("--out-csv", default="",
+                    help="also write the tables as one long CSV (column, value, status, n; cells < min-cell as '<N'; no IDs)")
     a = ap.parse_args()
+    csv_rows = []
 
     per = defaultdict(set)
     grp = {}
@@ -74,7 +77,15 @@ def main():
         print("\t".join(["value"] + statuses))
         for lab in sorted(tab):
             print("\t".join([lab] + [cell(tab[lab][st]) for st in statuses]))
+            for st in statuses:
+                csv_rows.append([c, lab, st, cell(tab[lab][st])])
         print(f"subjects whose {c} varies across rows: {cell(varies)}")
+    if a.out_csv:
+        with open(a.out_csv, "w", newline="") as fh:
+            w = csv.writer(fh)
+            w.writerow(["column", "value", "haplotype_status", "n_people"])
+            w.writerows(csv_rows)
+        print(f"wrote {a.out_csv} (counts only)")
 
 
 if __name__ == "__main__":

@@ -25,4 +25,4 @@ MC=/opt/ohpc/pub/apps/micromamba/2.0.2-2/bin/micromamba
 [ -f "${PER}" ]  || { echo "missing ${PER} (run slurm/06 first)"; exit 1; }
 [ -f "${CLIN}" ] || { echo "no clinical_data export CSV in the home folder"; exit 1; }
 cd "${SCRIPT_BASE}"
-"${MC}" run -n wgs_env python scripts/clinical_by_haplotype.py "${PER}" "${CLIN}" --group ALS
+"${MC}" run -n wgs_env python scripts/clinical_by_haplotype.py "${PER}" "${CLIN}" --group ALS \n  --out-csv /xdisk/haining/maarowosegbe/target_als_full/results/mapt_overlap/clinical_by_haplotype_ALS.csv
