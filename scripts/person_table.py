@@ -7,15 +7,20 @@ never pasted into chat or shared. This script prints only COUNTS to stdout.
 Columns: subject_id, group, haplotype_any_set (all / some / none / mixed across sets), n_targets_carried_<set> and
 n_targets (per set; empty if the person is not in that set), the El Escorial / onset / diagnosis columns, reported_*
 mutations, the WGS-metadata variant status and repeat expansions, dominant genetic ancestry and sex.
-A person with several rows and more than one distinct value in a column gets those values joined with ' | '
-(nothing is silently collapsed).
+A person with several rows and more than one distinct value in a column gets those values joined with ' || '
+(nothing is silently collapsed). A single ' | ' inside a value is the source's own separator between findings in
+one cell. n_clinical_rows / n_wgs_metadata_rows give each person's number of source rows.
 Usage: python scripts/person_table.py per_subject.private.tsv wgs_metadata.csv clinical_data.csv out.private.csv
 """
 import argparse
 import csv
 import os
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
+
+# Separator between DIFFERENT metadata rows of one person. The source text itself uses ' | ' between findings inside
+# one cell (e.g. 'None | CNV - PEN | None'), so a different separator keeps the two cases apart.
+ROWSEP = " || "
 
 ANC = {"african": "prop_african_genetic_ancestry", "european": "prop_european_genetic_ancestry",
        "south_asian": "prop_south_asian_genetic_ancestry", "east_asian": "prop_east_asian_genetic_ancestry",
@@ -83,8 +88,13 @@ def main():
             if best >= 0:
                 anc[r["subject_id"]].add(name if best >= 0.8 else "admixed")
 
+    def n_rows_by_subject(path):
+        with open(path, newline="") as fh:
+            return Counter(r["subject_id"] for r in csv.DictReader(fh))
+    n_wgs, n_clin = n_rows_by_subject(a.wgs_metadata), n_rows_by_subject(a.clinical)
+
     cols = (["subject_id", "group", "haplotype_any_set"] + [f"n_carried_{s}" for s in SETS] + ["n_targets"] +
-            clin_cols + [c for c in WGS_COLS if True] + ["ancestry_dominant"])
+            ["n_clinical_rows", "n_wgs_metadata_rows"] + clin_cols + list(WGS_COLS) + ["ancestry_dominant"])
     n_rows = 0
     with open(a.out, "w", newline="") as fh:
         w = csv.writer(fh)
@@ -94,9 +104,10 @@ def main():
             hap = next(iter(sts)) if len(sts) == 1 else "mixed across sets"
             row = [s, grp[s], hap] + [per[s][x][0] if x in per[s] else "" for x in SETS]
             row.append(next(iter(per[s].values()))[1])
-            row += [" | ".join(clin[s][c]) if s in clin else "" for c in clin_cols]
-            row += [" | ".join(wgs[s][c]) if s in wgs else "" for c in WGS_COLS]
-            row.append(" | ".join(sorted(anc[s])) if s in anc else "")
+            row += [n_clin.get(s, 0), n_wgs.get(s, 0)]
+            row += [ROWSEP.join(clin[s][c]) if s in clin else "" for c in clin_cols]
+            row += [ROWSEP.join(wgs[s][c]) if s in wgs else "" for c in WGS_COLS]
+            row.append(ROWSEP.join(sorted(anc[s])) if s in anc else "")
             w.writerow(row)
             n_rows += 1
     os.chmod(a.out, 0o600)
