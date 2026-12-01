@@ -9,9 +9,9 @@
 #SBATCH --partition=standard
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem-per-cpu=2gb
-#SBATCH --time=04:00:00
+#SBATCH --cpus-per-task=4
+#SBATCH --mem-per-cpu=4gb
+#SBATCH --time=08:00:00
 
 ### Most frequently mutated genes (snpEff HIGH/MODERATE) per set x group, from the pipeline's annotated VCFs, plus a
 ### top-20 bar plot per set. Run after slurm/04_pipeline_full.slurm. Log + CSV + PNGs hold COUNTS ONLY (cells < 5
@@ -28,6 +28,6 @@ mkdir -p "${OUT}"
 cd "${SCRIPT_BASE}"
 "${MC}" run -n wgs_env python scripts/gene_burden.py \
   --sheet config/samples_full.private.tsv --annotated "${R}/annotated" \
-  --out "${OUT}/gene_counts.csv" --threads "${SLURM_CPUS_PER_TASK:-8}"
+  --out "${OUT}/gene_counts.csv" --threads "${SLURM_CPUS_PER_TASK:-4}"
 "${MC}" run -n wgs_r_env Rscript scripts/gene_burden_plot.R --counts "${OUT}/gene_counts.csv" --outdir "${OUT}/figures"
 ls "${OUT}/figures" | wc -l

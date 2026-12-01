@@ -32,13 +32,12 @@ def set_name(site, data_type):
 
 def genes_for(vcf):
     """-> (Counter gene -> n variants, set of genes) for one subject; raises on a bcftools failure."""
-    p = subprocess.run(
+    # stream line by line (never hold the whole output in memory: short-read VCFs have millions of records)
+    p = subprocess.Popen(
         ["bcftools", "view", "-H", "-i", 'INFO/ANN~"HIGH" || INFO/ANN~"MODERATE"', vcf],
-        capture_output=True, text=True)
-    if p.returncode != 0:
-        raise RuntimeError("bcftools failed")
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1 << 20)
     nvar = Counter()
-    for line in p.stdout.splitlines():
+    for line in p.stdout:
         info = line.split("\t", 8)[7]
         ann = next((x[4:] for x in info.split(";") if x.startswith("ANN=")), "")
         seen = set()
@@ -48,6 +47,8 @@ def genes_for(vcf):
                 seen.add(f[3])
         for g in seen:
             nvar[g] += 1
+    if p.wait() != 0:
+        raise RuntimeError("bcftools failed (VCF unreadable or not indexed)")
     return nvar
 
 
