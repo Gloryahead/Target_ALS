@@ -33,6 +33,14 @@ WGS_COLS = ["sex_from_genotype", "als_associated_genomic_variants_status", "als_
 SETS = ["nygc_sr", "psomagen_sr", "psomagen_lr"]
 
 
+def protect(val, col):
+    """Repeat sizes are 'allele1/allele2' (e.g. 6/2). Excel and Sheets turn those into dates (6-Feb). '6 / 2' with
+    spaces stays text, so write them that way; the digits are unchanged."""
+    if col.endswith("_repeat_size"):
+        return " / ".join(p.strip() for p in val.replace(" / ", "/").split("/"))
+    return val
+
+
 def status(k, n):
     return "all" if k == n else ("none" if k == 0 else "some")
 
@@ -106,7 +114,7 @@ def main():
             row.append(next(iter(per[s].values()))[1])
             row += [n_clin.get(s, 0), n_wgs.get(s, 0)]
             row += [ROWSEP.join(clin[s][c]) if s in clin else "" for c in clin_cols]
-            row += [ROWSEP.join(wgs[s][c]) if s in wgs else "" for c in WGS_COLS]
+            row += [protect(ROWSEP.join(wgs[s][c]), c) if s in wgs else "" for c in WGS_COLS]
             row.append(ROWSEP.join(sorted(anc[s])) if s in anc else "")
             w.writerow(row)
             n_rows += 1
