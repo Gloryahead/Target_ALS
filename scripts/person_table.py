@@ -119,10 +119,10 @@ def main():
             return Counter(r["subject_id"] for r in csv.DictReader(fh))
     n_wgs, n_clin = n_rows_by_subject(a.wgs_metadata), n_rows_by_subject(a.clinical)
 
-    cols = (["subject_id", "group", "haplotype_any_set", "haplotype_zygosity"] +
+    cols = (["subject_id", "group", "haplotype_any_set", "haplotype_hom_or_het", "haplotype_zygosity"] +
             [f"n_carried_{s}" for s in SETS] + ["n_targets"] + [f"zygosity_{s}" for s in SETS] +
             ["n_clinical_rows", "n_wgs_metadata_rows"] + clin_cols + list(WGS_COLS) + ["ancestry_dominant"])
-    zyg_counts = Counter()
+    zyg_counts, simple_counts = Counter(), Counter()
     n_rows = 0
     with open(a.out, "w", newline="") as fh:
         w = csv.writer(fh)
@@ -133,7 +133,11 @@ def main():
             zs = {v for v in zy[s].values()}
             zov = next(iter(zs)) if len(zs) == 1 else "differs across sets: " + " / ".join(sorted(zs))
             zyg_counts[(grp[s], zov.split(" (")[0])] += 1
-            row = [s, grp[s], hap, zov] + [per[s][x][0] if x in per[s] else "" for x in SETS]
+            # plain label: homozygous / heterozygous only when ALL 16 calls agree (in every set the person is in)
+            simple = {"homozygous": "homozygous", "heterozygous": "heterozygous",
+                      "none": "not a carrier"}.get(zov, "unclear (see haplotype_zygosity)")
+            simple_counts[(grp[s], simple)] += 1
+            row = [s, grp[s], hap, simple, zov] + [per[s][x][0] if x in per[s] else "" for x in SETS]
             row.append(next(iter(per[s].values()))[1])
             row += [zy[s].get(x, "") for x in SETS]
             row += [n_clin.get(s, 0), n_wgs.get(s, 0)]
@@ -143,7 +147,11 @@ def main():
             w.writerow(row)
             n_rows += 1
     os.chmod(a.out, 0o600)
-    print("haplotype zygosity per person, counts only (cells < 5 shown as '<5'):")
+    print("haplotype_hom_or_het per person, counts only (cells < 5 shown as '<5'):")
+    for key in sorted(simple_counts):
+        n = simple_counts[key]
+        print(f"  {key[0]}\t{key[1]}\t{'<5' if 0 < n < 5 else n}")
+    print("haplotype zygosity (detailed) per person, counts only (cells < 5 shown as '<5'):")
     for key in sorted(zyg_counts):
         n = zyg_counts[key]
         print(f"  {key[0]}\t{key[1]}\t{'<5' if 0 < n < 5 else n}")
