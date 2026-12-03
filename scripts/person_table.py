@@ -45,6 +45,21 @@ def status(k, n):
     return "all" if k == n else ("none" if k == 0 else "some")
 
 
+def zygosity(k, n, n_het, n_hom):
+    """Zygosity of the target haplotype in ONE set, from the called genotypes of the n targets (not phased).
+    homozygous = all n targets are 1/1; heterozygous = all n are 0/1; partial = some but not all targets carried;
+    'mixed' = all carried but a mix of het and hom calls (e.g. a caller differing on an indel)."""
+    if k == 0:
+        return "none"
+    if k < n:
+        return "partial"
+    if n_hom == n:
+        return "homozygous"
+    if n_het == n:
+        return "heterozygous"
+    return f"mixed genotypes ({n_het} het, {n_hom} hom)"
+
+
 def collect(path, cols):
     d = defaultdict(lambda: defaultdict(list))
     with open(path, newline="") as fh:
@@ -69,10 +84,13 @@ def main():
         sys.exit("output name must end in .private.csv (git-ignored)")
 
     per = defaultdict(dict)       # subject -> set -> (k, n)
+    zy = defaultdict(dict)        # subject -> set -> zygosity label of the haplotype in that set
     grp = {}
     with open(a.per_subject, newline="") as fh:
         for r in csv.DictReader(fh, delimiter="\t"):
             per[r["subject_id"]][r["set"]] = (int(r["n_carried"]), int(r["n_targets"]))
+            zy[r["subject_id"]][r["set"]] = zygosity(int(r["n_carried"]), int(r["n_targets"]),
+                                                     int(r["n_het"]), int(r["n_hom"]))
             grp[r["subject_id"]] = r["group"]
 
     with open(a.clinical, newline="") as fh:
@@ -101,8 +119,10 @@ def main():
             return Counter(r["subject_id"] for r in csv.DictReader(fh))
     n_wgs, n_clin = n_rows_by_subject(a.wgs_metadata), n_rows_by_subject(a.clinical)
 
-    cols = (["subject_id", "group", "haplotype_any_set"] + [f"n_carried_{s}" for s in SETS] + ["n_targets"] +
+    cols = (["subject_id", "group", "haplotype_any_set", "haplotype_zygosity"] +
+            [f"n_carried_{s}" for s in SETS] + ["n_targets"] + [f"zygosity_{s}" for s in SETS] +
             ["n_clinical_rows", "n_wgs_metadata_rows"] + clin_cols + list(WGS_COLS) + ["ancestry_dominant"])
+    zyg_counts = Counter()
     n_rows = 0
     with open(a.out, "w", newline="") as fh:
         w = csv.writer(fh)
@@ -110,8 +130,12 @@ def main():
         for s in sorted(per, key=lambda x: (grp[x], x)):
             sts = {status(k, n) for k, n in per[s].values()}
             hap = next(iter(sts)) if len(sts) == 1 else "mixed across sets"
-            row = [s, grp[s], hap] + [per[s][x][0] if x in per[s] else "" for x in SETS]
+            zs = {v for v in zy[s].values()}
+            zov = next(iter(zs)) if len(zs) == 1 else "differs across sets: " + " / ".join(sorted(zs))
+            zyg_counts[(grp[s], zov.split(" (")[0])] += 1
+            row = [s, grp[s], hap, zov] + [per[s][x][0] if x in per[s] else "" for x in SETS]
             row.append(next(iter(per[s].values()))[1])
+            row += [zy[s].get(x, "") for x in SETS]
             row += [n_clin.get(s, 0), n_wgs.get(s, 0)]
             row += [ROWSEP.join(clin[s][c]) if s in clin else "" for c in clin_cols]
             row += [protect(ROWSEP.join(wgs[s][c]), c) if s in wgs else "" for c in WGS_COLS]
@@ -119,6 +143,10 @@ def main():
             w.writerow(row)
             n_rows += 1
     os.chmod(a.out, 0o600)
+    print("haplotype zygosity per person, counts only (cells < 5 shown as '<5'):")
+    for key in sorted(zyg_counts):
+        n = zyg_counts[key]
+        print(f"  {key[0]}\t{key[1]}\t{'<5' if 0 < n < 5 else n}")
     print(f"wrote {n_rows} people ({sum(1 for s in per if grp[s]=='ALS')} ALS, "
           f"{sum(1 for s in per if grp[s]=='Control')} Control) to the private file; "
           f"in clinical: {sum(1 for s in per if s in clin)}; in wgs_metadata: {sum(1 for s in per if s in wgs)}")
