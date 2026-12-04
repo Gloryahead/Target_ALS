@@ -58,6 +58,7 @@ def main():
     ap.add_argument("--annotated", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--min-cell", type=int, default=5)
+    ap.add_argument("--top", type=int, default=20, help="genes per set in the 'most frequently mutated' table")
     ap.add_argument("--threads", type=int, default=8)
     a = ap.parse_args()
 
@@ -94,6 +95,27 @@ def main():
     for key in sorted(n_subj):
         top = ", ".join(f"{g}:{c}" for g, c in carriers[key].most_common(5))
         print(f"{key[0]} {key[1]} n={n_subj[key]}  top5 genes (subjects): {top}")
+
+    # "Most frequently mutated genes" table, one per SET (never pooled across sets; ALS + Control together within a set):
+    # genes ranked by the number of mutated samples, with the ALS / Control split.
+    top_path = os.path.splitext(a.out)[0] + "_top_per_set.tsv"
+    with open(top_path, "w") as fh:
+        fh.write("set\trank\tgene\tn_mutated_samples\tn_ALS\tn_Control\tn_samples_in_set\tfrac_of_set\n")
+        for s in sorted({k[0] for k in n_subj}):
+            keys = [k for k in n_subj if k[0] == s]
+            tot = Counter()
+            for k in keys:
+                tot.update(carriers[k])
+            n_set = sum(n_subj[k] for k in keys)
+            print(f"\n== {s}: top {a.top} genes by number of mutated samples (n samples = {n_set}; HIGH/MODERATE) ==")
+            print("rank\tgene\tmutated_samples\tALS\tControl\tfraction")
+            for i, (gene, n) in enumerate(tot.most_common(a.top), 1):
+                als = sum(carriers[k][gene] for k in keys if k[1] == "ALS")
+                ctl = sum(carriers[k][gene] for k in keys if k[1] == "Control")
+                frac = f"{n / n_set:.3f}"
+                fh.write("\t".join(str(x) for x in [s, i, gene, n, cell(als), cell(ctl), n_set, frac]) + "\n")
+                print(f"{i}\t{gene}\t{n}\t{cell(als)}\t{cell(ctl)}\t{frac}")
+    print(f"\nwrote {top_path}")
 
 
 if __name__ == "__main__":
