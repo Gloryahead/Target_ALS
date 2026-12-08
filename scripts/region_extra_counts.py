@@ -94,7 +94,7 @@ def main():
 
     carriers = defaultdict(Counter)           # set -> site -> number of samples carrying it
     for _, s, _, _, _, _, _, sites in samples:
-        carriers[s].update(sites)
+        carriers[s].update(sites.keys())
 
     # per (set, group, hap): list of (common, rare, het, hom)
     rows = defaultdict(list)
