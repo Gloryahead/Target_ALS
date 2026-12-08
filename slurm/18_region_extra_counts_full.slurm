@@ -25,4 +25,5 @@ cd "${SCRIPT_BASE}"
 "${MC}" run -n wgs_env python scripts/region_extra_counts.py \
   --sheet config/samples_full.private.tsv --standardised "${R}/standardised" \
   --targets config/tau_targets.private.tsv --per-subject "${R}/mapt_overlap/per_subject.private.tsv" \
-  --out "${R}/mapt_overlap/region_extra_counts.tsv"
+  --out "${R}/mapt_overlap/region_extra_counts.tsv" \
+  --out-sample "${R}/mapt_overlap/region_extra_per_sample.private.csv"
