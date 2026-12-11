@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Do carriers of the 16-variant MAPT 3'UTR block also carry the usual H1/H2 tag-SNP alleles? COUNTS ONLY, no IDs.
 
-Tag SNPs (GRCh38, from NCBI dbSNP; both A>G on the forward strand): rs8070723 chr17:46003698, rs1052553 chr17:45996523.
-For each set x group x haplotype status (all 16 / none / some, from per_subject.private.tsv) it counts people with the ALT
-allele het (0/1), hom (1/1), or no ALT call. Per-sample VCFs hold only non-reference calls that passed PASS, DP>=10, GQ>=20,
+Tag SNPs (GRCh38; the reference carries H1, the ALT is the H2 allele): rs1052553 chr17:45996523 A>G, rs8070723 chr17:46003698
+A>G, rs9468 chr17:46024197 T>C, rs7521 chr17:46028029 A>G (the last two flank the 16-variant block, which is 46025034-46027234).
+For each set x group x haplotype status (all 16 / none / some, from per_subject.private.tsv) it counts people with the H2
+(ALT) allele het (0/1), hom (1/1), or no ALT call. Per-sample VCFs hold only non-reference calls that passed PASS, DP>=10, GQ>=20,
 so 'no alt call' means hom-ref OR filtered out/uncovered; it is not proven hom-ref. Cells < --min-cell are shown as '<N'.
 Also prints the REF/ALT actually seen in the VCFs so the positions can be sanity-checked.
 Usage: python scripts/h1h2_tag_check.py --sheet SHEET --standardised DIR --per-subject P --out OUT.tsv
@@ -18,7 +19,9 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "workflow", "scripts"))
 import sheetlib  # noqa: E402
 
-SNPS = [("rs8070723", "chr17", 46003698), ("rs1052553", "chr17", 45996523)]
+# (name, chrom, GRCh38 pos, H1/reference allele, H2 allele); from Table 1 of PMC11138017. Reference GRCh38 carries H1.
+SNPS = [("rs1052553", "chr17", 45996523, "A", "G"), ("rs8070723", "chr17", 46003698, "A", "G"),
+        ("rs9468", "chr17", 46024197, "T", "C"), ("rs7521", "chr17", 46028029, "A", "G")]
 
 
 def set_name(site, data_type):
@@ -59,7 +62,7 @@ def main():
             continue
         h = hap.get((r["subject"], s), "none")
         totals[(s, r["group"], h)] += 1
-        for name, chrom, pos in SNPS:
+        for name, chrom, pos, h1, h2 in SNPS:
             p = subprocess.run(["bcftools", "query", "-r", f"{chrom}:{pos}-{pos}", "-f",
                                 "%POS\t%REF\t%ALT[\t%GT]\n", vcf], capture_output=True, text=True)
             if p.returncode != 0:
@@ -67,7 +70,7 @@ def main():
             lab = "no alt call"
             for line in p.stdout.splitlines():
                 f = line.split("\t")
-                if len(f) > 3 and int(f[0]) == pos and f[2] == "G":
+                if len(f) > 3 and int(f[0]) == pos and f[2] == h2:
                     lab = label(f[3])
                     seen[name][f"{f[1]}>{f[2]}"] += 1
             counts[(s, r["group"], h, name)][lab] += 1
@@ -76,21 +79,21 @@ def main():
         return f"<{a.min_cell}" if 0 < n < a.min_cell else str(n)
 
     hdr = ["set", "group", "haplotype", "n_samples"]
-    for name, _, _ in SNPS:
-        hdr += [f"{name}_G_het", f"{name}_G_hom", f"{name}_no_alt_call"]
+    for name, _, _, _, h2 in SNPS:
+        hdr += [f"{name}_{h2}_het", f"{name}_{h2}_hom", f"{name}_no_alt_call"]
     out = ["\t".join(hdr)]
     for key in sorted(totals):
         row = [key[0], key[1], key[2], cell(totals[key])]
-        for name, _, _ in SNPS:
+        for name, _, _, _, _ in SNPS:
             c = counts[(key[0], key[1], key[2], name)]
             row += [cell(c["het"]), cell(c["hom"]), cell(c["no alt call"] + c["other"])]
         out.append("\t".join(row))
     with open(a.out, "w") as fh:
         fh.write("\n".join(out) + "\n")
     print("\n".join(out))
-    print("\nREF>ALT actually seen in carriers (sanity check; expect A>G for both):")
-    for name, _, pos in SNPS:
-        print(f"  {name} chr17:{pos}: {dict(seen[name])}")
+    print("\nREF>ALT actually seen in carriers (sanity check; expected H1>H2 allele in brackets):")
+    for name, _, pos, h1, h2 in SNPS:
+        print(f"  {name} chr17:{pos} [{h1}>{h2}]: {dict(seen[name])}")
     print(f"\nwrote {a.out} (counts only; cells < {a.min_cell} suppressed)")
 
 
