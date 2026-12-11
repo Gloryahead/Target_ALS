@@ -56,7 +56,10 @@ def main():
     ap.add_argument("--per-subject", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--min-cell", type=int, default=5)
+    ap.add_argument("--out-sample", default=None,
+                    help="PRIVATE per-person CSV (has subject IDs; keep on the cluster, never share)")
     a = ap.parse_args()
+    people = []                        # one dict per person per set, for --out-sample
 
     hap = {}
     with open(a.per_subject, newline="") as fh:
@@ -78,6 +81,7 @@ def main():
         h = hap.get((r["subject"], s), "none")
         totals[(s, r["group"], h)] += 1
         n_h2 = n_h2d = 0
+        gts = {}                       # marker -> het / hom / other / "" (no alt call)
         for name, chrom, pos, h1, h2 in SNPS + SUBSNPS:
             p = subprocess.run(["bcftools", "query", "-r", f"{chrom}:{pos}-{pos}", "-f",
                                 "%POS\t%REF\t%ALT[\t%GT]\n", vcf], capture_output=True, text=True)
@@ -90,6 +94,7 @@ def main():
                     lab = label(f[3])
                     seen[name][f"{f[1]}>{f[2]}"] += 1
             counts[(s, r["group"], h, name)][lab] += 1
+            gts[name] = "" if lab == "no alt call" else lab
             if lab in ("het", "hom", "other"):
                 if (name, chrom, pos, h1, h2) in SUBSNPS:
                     n_h2d += 1
@@ -98,9 +103,22 @@ def main():
         cat = f"mostly H2 (>= {hi_cut} of {len(SNPS)} markers)" if n_h2 >= hi_cut else (
             f"mostly H1 (<= {lo_cut} of {len(SNPS)})" if n_h2 <= lo_cut else "in between")
         score[(s, r["group"], h)][cat] += 1
+        subtype = ""
         if n_h2 >= hi_cut:        # sub-type only asked of people who look H2
-            sub[(s, r["group"], h)]["H2D-like (>= 4 of 5 sub-markers)" if n_h2d >= 4 else (
-                "no H2D allele (H2.1, or calls filtered out)" if n_h2d == 0 else "in between (1-3 of 5)")] += 1
+            subtype = ("H2D-like (>= 4 of 5 sub-markers)" if n_h2d >= 4 else (
+                "no H2D allele (H2.1, or calls filtered out)" if n_h2d == 0 else "in between (1-3 of 5)"))
+            sub[(s, r["group"], h)][subtype] += 1
+        n_hom = sum(1 for n_, *_ in SNPS if gts[n_] == "hom")
+        if n_h2 >= hi_cut:
+            geno = "H2/H2 (mostly homozygous H2 alleles)" if n_hom * 2 >= n_h2 else "H1/H2 (mostly heterozygous)"
+        elif n_h2 <= lo_cut:
+            geno = "H1/H1 (or filtered)" if n_h2 == 0 else f"H1/H1-like ({n_h2} stray H2 call)"
+        else:
+            geno = "mixed markers"
+        people.append({"subject_id": r["subject"], "group": r["group"], "set": s, "haplotype_status_16": h,
+                       "n_clade_markers_with_H2_allele": n_h2, "n_clade_markers_hom": n_hom,
+                       "clade_genotype": geno, "n_H2D_submarkers": n_h2d, "h2_subtype": subtype,
+                       **{f"{n_}_{h2_}": gts[n_] for n_, _, _, _, h2_ in SNPS + SUBSNPS}})
 
     def cell(n):
         return f"<{a.min_cell}" if 0 < n < a.min_cell else str(n)
@@ -131,6 +149,13 @@ def main():
     for name, _, pos, h1, h2 in SNPS + SUBSNPS:
         print(f"  {name} chr17:{pos} [{h1}>{h2}]: {dict(seen[name])}")
     print(f"\nwrote {a.out} (counts only; cells < {a.min_cell} suppressed)")
+    if a.out_sample:
+        cols = list(people[0].keys()) if people else []
+        with open(a.out_sample, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=cols)
+            w.writeheader()
+            w.writerows(sorted(people, key=lambda x: (x["set"], x["group"], x["subject_id"])))
+        print(f"wrote {a.out_sample}: {len(people)} rows, one per person per set (PRIVATE: has subject IDs)")
 
 
 if __name__ == "__main__":

@@ -25,4 +25,5 @@ cd "${SCRIPT_BASE}"
 "${MC}" run -n wgs_env python scripts/h1h2_tag_check.py \
   --sheet config/samples_full.private.tsv --standardised "${R}/standardised" \
   --per-subject "${R}/mapt_overlap/per_subject.private.tsv" \
-  --out "${R}/mapt_overlap/h1h2_tag_check.tsv"
+  --out "${R}/mapt_overlap/h1h2_tag_check.tsv" \
+  --out-sample "${R}/mapt_overlap/h1h2_per_sample.private.csv"
