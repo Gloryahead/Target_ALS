@@ -12,7 +12,7 @@
 #SBATCH --mem-per-cpu=4gb
 #SBATCH --time=01:00:00
 
-### Do carriers of the 16-variant block also carry the usual H1/H2 tag-SNP alleles (10 MAPT markers incl. rs1052553, rs8070723, rs9468)?
+### H1/H2 check: clade markers, H2D sub-markers, and the H1 sub-haplotype markers (rs1467967, rs242557, rs3785883, rs2471738, rs7521).
 ### Counts only (cells < 5 suppressed); no IDs.
 set -eo pipefail
 SCRIPT_BASE=/home/u11/maarowosegbe/Target_ALS
